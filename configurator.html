@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drone Simulator · Configurador</title>
+<style>
+:root{--bg:#0A0A0F;--card:#14141d;--line:#262636;--tx:#e8e8f0;--mut:#8a8aa0;--ac:#4f8cff;--ok:#3ecf8e;--warn:#ffb020}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,sans-serif;display:grid;grid-template-columns:200px 1fr 320px;min-height:100vh}
+nav{border-right:1px solid var(--line);padding:16px;position:sticky;top:0;height:100vh}nav h1{font-size:15px;margin:0 0 16px}
+nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--mut);text-decoration:none}nav a:hover{background:var(--card);color:var(--tx)}
+main{padding:20px 24px}section{margin-bottom:26px}h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}.card:hover{border-color:#3a3a55}
+.card.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}.card b{display:block}.card small{color:var(--mut)}
+aside{border-left:1px solid var(--line);padding:20px;position:sticky;top:0;height:100vh;overflow:auto}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}.row span:first-child{color:var(--mut)}
+.w{color:var(--warn);background:#ffb02014;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px}.g{color:var(--ok);margin:8px 0}
+button{width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;font:600 14px system-ui;cursor:pointer;background:var(--ac);color:#fff}button.s{background:var(--card);border:1px solid var(--line);color:var(--tx)}
+.note{color:var(--mut);font-size:12px;margin-top:14px}
+@media(max-width:900px){body{display:block}nav,aside{position:static;height:auto;border:0}}
+</style></head><body>
+<nav><h1>🚁 Configurador</h1><div id="nav"></div></nav>
+<main id="main"></main>
+<aside><h2>Resultado calculado</h2><div id="stats"></div><div id="warns"></div>
+<button id="fly">Voar com esta configuração</button><button class="s" id="exp">Exportar JSON</button>
+<p class="note">Valores de componentes são <b>estimativas de classe</b>, não dados de fabricante. Sensores contam só massa por enquanto; ruído, deriva e falhas entram na Fase 5. Bateria sem queda de tensão até a Fase 2.</p></aside>
+<script type="module">
+import { parts, labels } from './src/parts.js';
+import { analyze, defaultSel } from './src/build.js';
+const KEY = 'dronesim.build';
+let sel = { ...defaultSel };
+try { sel = { ...sel, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sel)); } catch {} };
+const fmt = (k, v) => ({ mass: `${(v*1000).toFixed(0)} g`, kv: `${v} KV`, imax: `${v} A`, D: `${(v*1000).toFixed(0)} mm`, wb: `${(v*1000).toFixed(0)} mm`, S: `${v}S`, mAh: `${v} mAh`, C: `${v}C` })[k];
+const spec = p => Object.entries(p).map(([k, v]) => fmt(k, v)).filter(Boolean).join(' · ');
+document.getElementById('nav').innerHTML = Object.keys(parts).map(k => `<a href="#${k}">${labels[k]}</a>`).join('');
+const main = document.getElementById('main');
+function render() {
+  main.innerHTML = Object.entries(parts).map(([k, list]) => `<section id="${k}"><h2>${labels[k]}</h2><div class="grid">` +
+    list.map(p => `<div class="card ${sel[k] === p.id ? 'on' : ''}" data-k="${k}" data-id="${p.id}"><b>${p.name}</b><small>${spec(p)}</small></div>`).join('') + '</div></section>').join('');
+  const a = analyze(sel), r = (n, v) => `<div class="row"><span>${n}</span><span>${v}</span></div>`;
+  document.getElementById('stats').innerHTML = r('Massa total', `${(a.mass*1000).toFixed(0)} g`) + r('Centro de gravidade', `${a.cg.map(x => (x*1000).toFixed(1)).join(', ')} mm`) +
+    r('Tensão nominal', `${a.voltage.toFixed(1)} V`) + r('Rotação máx. (est.)', `${(a.maxRpm/1000).toFixed(1)} krpm`) + r('Empuxo máximo', `${a.thrustMax.toFixed(1)} N`) +
+    r('Empuxo / peso', a.twr.toFixed(1)) + r('Acelerador p/ pairar', `${(a.hoverThrottle*100).toFixed(0)}%`) + r('Corrente pairando (est.)', `${a.hoverCurrent.toFixed(1)} A`) +
+    r('Corrente máxima (est.)', `${a.maxCurrent.toFixed(0)} A`) + r('Autonomia pairando (est.)', `${a.flightMin.toFixed(1)} min`);
+  document.getElementById('warns').innerHTML = a.warns.length ? a.warns.map(w => `<div class="w">⚠ ${w}</div>`).join('') : '<div class="g">✓ Nenhuma incompatibilidade encontrada</div>';
+}
+main.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) { sel[c.dataset.k] = c.dataset.id; save(); render(); } });
+document.getElementById('fly').onclick = () => { save(); location.href = 'index.html'; };
+document.getElementById('exp').onclick = () => { const u = URL.createObjectURL(new Blob([JSON.stringify({ selecao: sel, calculo: analyze(sel) }, null, 2)], { type: 'application/json' })); Object.assign(document.createElement('a'), { href: u, download: 'drone.json' }).click(); };
+render();
+</script></body></html>
